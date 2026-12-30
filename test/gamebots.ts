@@ -5,6 +5,7 @@
 import { Client } from "@colyseus/sdk";
 
 import { DOORS, padCentre } from "../src/shared/layout.js";
+import { openGame } from "./wire.js";
 import { Dynamics } from "../src/shared/game/dynamics.js";
 import { move, newBody, newInput, place } from "../src/shared/game/move.js";
 import { Pilot } from "../src/shared/game/pilot.js";
@@ -22,10 +23,9 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const where = new Map<number, string>();
 const seen = { caught: 0, cleared: 0, fix: 0, pushed: 0, bytes: 0, cost: [] as number[], rooms: new Set<string>() };
 
-async function play(client: any, seat: any, i: number) {
-  const room: any = await client.consumeSeatReservation(seat);
-  room.reconnection.enabled = false;
-  seen.rooms.add(room.roomId);
+async function play(client: any, seat: string, i: number) {
+  const room: any = openGame(client, seat);
+  seen.rooms.add(room.gameId);
   const b: any = newBody();
   const input = newInput();
   let variant = 0;
@@ -70,6 +70,7 @@ async function play(client: any, seat: any, i: number) {
     seen.bytes += JSON.stringify(m ?? null).length;
     on[type]?.(m);
   });
+  room.send("ready");
   let last = Date.now();
   room.timer = setInterval(() => {
     if (!course) return;
@@ -111,14 +112,14 @@ for (let i = 0; i < count; i += 4) {
     hub.reconnection.enabled = false;
     hub.onMessage("*", () => {});
     const { x, z } = padCentre(DOORS[door]);
-    const seat = new Promise((r) => hub.onMessage("startMatch", (m: any) => r(m.seat)));
+    const seat = new Promise((r) => hub.onMessage("startMatch", (m: any) => r(m.game)));
     hub.send("move", [x, 0, z, 0, 0, 0]);
     hub.send("joinDoor", { door: DOORS[door].id });
     party.push({ client, hub, seat, k });
     await wait(60);
   }
   party[0].hub.send("startNow");
-  for (const p of party) games.push(await play(p.client, await p.seat, p.k));
+  for (const p of party) games.push(await play(p.hub, (await p.seat) as string, p.k));
   await wait(3800); // the door shuts for a moment
 }
 console.log(`${games.length} bots in ${seen.rooms.size} game(s)`);
@@ -131,7 +132,7 @@ setTimeout(() => {
   console.log(JSON.stringify({ seconds: Math.round(s), caught: seen.caught, cleared: seen.cleared, putBack: seen.fix, pushed: seen.pushed, kBperPlayerPerSecond: +(seen.bytes / 1024 / s / games.length).toFixed(1), stepMs: c.length ? +c[Math.floor(c.length / 2)].toFixed(3) : null, worstStepMs: c.at(-1) }));
   for (const g of games) {
     clearInterval(g.timer);
-    g.leave();
+    g.send("quit");
   }
   setTimeout(() => process.exit(0), 400);
 }, seconds * 1000);

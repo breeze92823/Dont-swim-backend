@@ -7,6 +7,7 @@ import { DOORS, padCentre } from "../src/shared/layout.js";
 import { CRATES } from "../src/shared/economy.js";
 import { limitedSeason, newProfile } from "../src/shared/rules.js";
 import { sleep, testServer, until } from "./server.js";
+import { openGame } from "./wire.js";
 
 describe("hub room", function () {
   let colyseus: ColyseusTestServer<typeof appConfig>;
@@ -130,7 +131,8 @@ describe("hub room", function () {
     await sleep(60);
     b.send("startNow");
     await sleep(120);
-    await colyseus.sdk.consumeSeatReservation(b.got("startMatch")[0].seat);
+    openGame(b, b.got("startMatch")[0].game).send("ready");
+    await sleep(60);
     a.send("monster");
     await sleep(120);
     assert.strictEqual(a.got("startMatch")[0].mode, "monster");

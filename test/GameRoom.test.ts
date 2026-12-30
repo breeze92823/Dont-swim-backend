@@ -1,10 +1,10 @@
 import assert from "assert";
-import { matchMaker } from "colyseus";
 import type { ColyseusTestServer } from "@colyseus/testing";
 
 import type appConfig from "../src/app.config.js";
 import { MemoryStore, __setStoreForTest } from "../src/db.js";
-import type { GameRoom } from "../src/rooms/GameRoom.js";
+import { gameById } from "../src/games.js";
+import { openGame } from "./wire.js";
 import { DOORS, padCentre } from "../src/shared/layout.js";
 import { dayOf } from "../src/shared/game/daily.js";
 import { newProfile as blank } from "../src/shared/rules.js";
@@ -17,7 +17,7 @@ const newProfile = (): any => {
   return p;
 };
 
-describe("game room", function () {
+describe("a game", function () {
   let colyseus: ColyseusTestServer<typeof appConfig>;
   let store: MemoryStore;
   let hub: any;
@@ -51,14 +51,17 @@ describe("game room", function () {
     await sleep(150);
     const games = [];
     for (const c of party) {
-      const { seat } = c.last("startMatch");
-      assert(seat, "everybody gets a seat");
-      games.push(record(await colyseus.sdk.consumeSeatReservation(seat)));
+      const { game } = c.last("startMatch");
+      assert(game, "everybody gets a place");
+      const g = record(openGame(c, game));
+      g.hub = c;
+      g.send("ready");
+      games.push(g);
     }
     await sleep(80);
     return games;
   }
-  const roomOf = (g: any) => matchMaker.getLocalRoomById(g.roomId) as unknown as GameRoom;
+  const roomOf = (g: any) => gameById(g.gameId)!;
   const inCore = (g: any) => roomOf(g).core.players.get(g.sessionId);
   // Puts a player somewhere, as if they had walked there.
   const put = (g: any, at: object) => Object.assign(inCore(g), at);
@@ -66,28 +69,47 @@ describe("game room", function () {
   it("seats a party together, and fills the room with others from the same door", async () => {
     const a = await Promise.all(["A", "B", "C", "D"].map((n) => join(n)));
     const ga = await play(a);
-    assert.strictEqual(new Set(ga.map((g) => g.roomId)).size, 1);
+    assert.strictEqual(new Set(ga.map((g) => g.gameId)).size, 1);
     assert.strictEqual(hub.clients.length, 4, "their hub connection stays");
     await sleep(3600); // the door opens again
     const b = await Promise.all(["E", "F"].map((n) => join(n)));
     const gb = await play(b);
-    assert.strictEqual(gb[0].roomId, ga[0].roomId);
+    assert.strictEqual(gb[0].gameId, ga[0].gameId);
     assert.strictEqual(roomOf(ga[0]).core.players.size, 6);
     assert.strictEqual(roomOf(ga[0]).free, 4);
     await sleep(260);
-    assert.strictEqual(ga[0].state.players.get(ga[1].sessionId).party, ga[0].state.players.get(ga[0].sessionId).party);
-    assert.notStrictEqual(ga[0].state.players.get(gb[0].sessionId).party, ga[0].state.players.get(ga[0].sessionId).party);
+    assert.strictEqual(ga[0].players.get(ga[1].sessionId).party, ga[0].players.get(ga[0].sessionId).party);
+    assert.notStrictEqual(ga[0].players.get(gb[0].sessionId).party, ga[0].players.get(ga[0].sessionId).party);
     // Another kind of door is another game.
     const c = [await join("G")];
     const other = DOORS.findIndex((d) => d.mode === "normal" && d.difficulty === "easy" && d.id !== DOORS[0].id);
     const [gc] = await play(c, other >= 0 ? other : 0);
-    assert.strictEqual(gc.roomId, ga[0].roomId, "the same kind of door leads to the same game");
+    assert.strictEqual(gc.gameId, ga[0].gameId, "the same kind of door leads to the same game");
   });
 
-  it("lets nobody in without a seat", async () => {
+  it("lets nobody in who did not come through a door", async () => {
     const [g] = await play([await join("A")]);
-    await assert.rejects(colyseus.sdk.joinById(g.roomId, { name: "X" }));
-    await assert.rejects(colyseus.sdk.joinOrCreate("game", { name: "X" }));
+    const x = await join("X");
+    const stranger = openGame(x, g.gameId);
+    stranger.send("ready");
+    stranger.send("move", [0, 0.7, 30, 0, 0, 0, 0]);
+    await sleep(100);
+    assert.strictEqual(roomOf(g).count, 1);
+    assert.strictEqual(stranger.players.size, 0);
+    // Nor by way of a name every object has.
+    g.send("constructor");
+    g.send("__proto__", {});
+    await sleep(60);
+    assert.strictEqual(roomOf(g).count, 1);
+  });
+
+  it("closes when the last player has gone, and does not wait for ever for one who never came", async () => {
+    const [g] = await play([await join("A")]);
+    const room = roomOf(g);
+    g.hub.leave();
+    await until(() => !gameById(g.gameId));
+    assert.strictEqual(room.closing, true);
+    assert.strictEqual(room.free, 0);
   });
 
   it("pays a finished stage into the save, once, and not faster than anyone can run", async () => {
@@ -185,32 +207,45 @@ describe("game room", function () {
     assert.strictEqual(a.last("pushNo").why, "far");
   });
 
-  it("keeps a place for a lost connection, and rewards for a lost hub", async () => {
+  it("keeps a place for a lost connection, and pays when saving works again", async () => {
     store.docs.set("dev_back", { profile: newProfile(), rev: 1, name: "x" });
     const h = await join("A", { devId: "back" });
     const [g, other] = await play([h, await join("B")]);
     const room = roomOf(g);
     put(g, { x: 1.5, y: 0.7, z: -4 });
     const id = g.sessionId;
-    (g as any).connection.close(4010);
-    await sleep(100);
+    // The library only reconnects a connection that has lasted for a while.
+    h.reconnection.minUptime = 0;
+    h.connection.close(4010);
+    await until(() => room.players.get(id)?.away);
     assert.strictEqual(room.core.players.get(id).away, true);
-    assert.strictEqual(room.state.players.get(id)!.away, true);
-    // The hub is gone too, and meanwhile a stage was finished.
-    h.leave();
-    await sleep(100);
+    await until(() => other.players.get(id)?.away);
+    await until(() => g.got("welcome").some((m: any) => m.back));
+    await until(() => g.last("place")?.again);
+    assert.strictEqual(room.core.players.get(id).away, false);
+    assert(Math.abs(g.last("place").x - 1.5) < 0.1 && Math.abs(g.last("place").z + 4) < 0.1, "the same place");
+    // The database is away for a moment: the reward waits.
+    const save = store.save.bind(store);
+    store.save = (async () => {
+      throw new Error("no database");
+    }) as any;
     const owed = await room.pay(id, "stage", (q: any) => ((q.coins += 50), { ok: true }), true);
     assert.strictEqual(owed.waiting, true);
-    const again = await join("A", { devId: "back" });
-    other.send("hub", { room: hub.roomId, sid: again.sessionId }); // not their session
-    await sleep(80);
-    assert.strictEqual((room as any).seats.get(id).owed.length, 1, "still waiting for its owner");
-    // The owner's line comes back, says where its hub is now, and is paid.
-    const seat = (room as any).seats.get(id);
-    (room as any).messages.hub({ sessionId: id, send() {} }, { room: hub.roomId, sid: again.sessionId });
-    await sleep(80);
-    assert.strictEqual(seat.owed.length, 0);
-    assert.strictEqual(again.last("profile").coins, 50);
+    store.save = save;
+    g.send("quit");
+    await until(() => g.last("bye"));
+    assert.strictEqual((store.docs.get("dev_back") as any).profile.coins, 50);
+  });
+
+  it("pays in what is owed when somebody closes the page", async () => {
+    store.docs.set("dev_shut", { profile: newProfile(), rev: 1, name: "x" });
+    const h = await join("A", { devId: "shut" });
+    const [g] = await play([h]);
+    const before = Date.now();
+    h.leave();
+    await until(() => !gameById(g.gameId));
+    const { game, runs } = (store.docs.get("dev_shut") as any).profile;
+    assert(game.seen >= before && runs === 1, "the pump starts and the run counts");
   });
 
   it("sends each player only their own hall, and runs a worm only where somebody is", async () => {
@@ -320,10 +355,12 @@ describe("videos", function () {
     await sleep(60);
     h.send("startNow");
     await sleep(120);
-    const g: any = await colyseus.sdk.consumeSeatReservation(match.seat);
+    const g = openGame(h, match.game);
     const got: any[] = [];
     g.onMessage("*", (t: string, m: any) => got.push([t, m]));
-    const { core } = matchMaker.getLocalRoomById(g.roomId) as unknown as GameRoom;
+    g.send("ready");
+    await until(() => got.some(([t]) => t === "me"));
+    const { core } = gameById(g.gameId)!;
     const p = core.players.get(g.sessionId);
     const placements: Record<string, string> = { good: "revive", other: "double-coins", flare: "item-extra-flare", again: "chest-reroll" };
     globalThis.fetch = (async (url: any, o: any) => {

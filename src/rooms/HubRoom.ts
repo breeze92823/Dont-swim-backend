@@ -7,7 +7,8 @@ import { DOORS, HALL, SPAWN, onPad } from "../shared/layout.js";
 import { CRATES, FREE_GIFT, MONSTER_GAME } from "../shared/economy.js";
 import * as rules from "../shared/rules.js";
 import { matchFor, Parties } from "../shared/parties.js";
-import { monsterRoom, seatMonster, seatParty, type Guest } from "../games.js";
+import type { Game } from "../game.js";
+import { monsterGame, seatParty, type Guest } from "../games.js";
 import { HubDoor, HubPlayer, HubState } from "./schema/HubState.js";
 
 interface Match {
@@ -25,6 +26,7 @@ interface Session {
   readonly: boolean; // the save could not be read: never overwrite it
   queue: Promise<unknown>; // one change at a time
   match: Match | null;
+  game: Game | null; // the game they are in, or on their way to
 }
 type Result = { ok: boolean; error?: string; [k: string]: unknown };
 interface Auth {
@@ -59,7 +61,7 @@ function topBoards(): Promise<Boards> {
 export class HubRoom extends Room<{ state: HubState }> {
   state = new HubState();
   maxClients = C.ROOM_MAX_CLIENTS;
-  maxMessagesPerSecond = 60;
+  maxMessagesPerSecond = 100; // a game's messages come this way too
   patchRate = C.PATCH_MS;
 
   private sessions = new Map<string, Session>();
@@ -147,25 +149,31 @@ export class HubRoom extends Room<{ state: HubState }> {
     // --- Matches ---
     monster: async (client: Client) => {
       if (this.parties.doorOf(client.sessionId) || this.sessions.get(client.sessionId)?.match) return;
-      const room = monsterRoom(); // nobody pays for a game that is not there
-      if (!room) return client.send("result", { action: "monster", ok: false, error: "noGame" });
+      const game = monsterGame(); // nobody pays for a game that is not there
+      if (!game) return client.send("result", { action: "monster", ok: false, error: "noGame" });
       const r = await this.act(client, "monster", (p): Result => rules.payMonster(p));
       const s = this.sessions.get(client.sessionId);
       const p = this.state.players.get(client.sessionId);
       if (!r.ok || !s || !p) return;
       const door = DOORS[Math.floor(Math.random() * DOORS.length)];
       const partyId = `monster-${Date.now().toString(36)}-${client.sessionId}`;
-      const seat = await seatMonster(room, this.guest(client.sessionId)!).catch((err): null => (console.warn("[HubRoom] no monster seat", err), null));
-      if (!seat) {
+      if (!game.canHaveMonster) {
         await this.act(client, "refund", (q): Result => ((q.coins += MONSTER_GAME.price), { ok: true }));
         return client.send("result", { action: "monster", ok: false, error: "noGame" });
       }
-      this.handOff(s, { ...matchFor({ ...door, partyId }, [{ id: client.sessionId, name: p.name, leader: true }]), mode: "monster", seat });
+      game.expect({ ...this.guest(client.sessionId)!, monster: true });
+      this.handOff(s, { ...matchFor({ ...door, partyId }, [{ id: client.sessionId, name: p.name, leader: true }]), mode: "monster" }, game);
       p.away = true;
     },
     returnToHub: (client: Client, m: any) => {
       const s = this.sessions.get(client.sessionId);
-      if (s) void this.finishMatchFor(client.sessionId, C.CLIENT_RESULTS ? m : { result: "quit" });
+      if (!s) return;
+      const { game } = s;
+      void (game ? game.leave(client.sessionId) : Promise.resolve()).then(() => this.finishMatchFor(client.sessionId, C.CLIENT_RESULTS ? m : { result: "quit" }));
+    },
+    // Everything about the game they are in: [type, message].
+    g: (client: Client, m: any): void => {
+      if (Array.isArray(m)) this.sessions.get(client.sessionId)?.game?.receive(client.sessionId, m[0], m[1]);
     },
   };
 
@@ -201,7 +209,7 @@ export class HubRoom extends Room<{ state: HubState }> {
     if (typeof options?.equipped === "string" && options.equipped.length <= C.EQUIPPED_MAX) p.equipped = options.equipped;
     if (!p.outfitKey && typeof options?.outfitKey === "string" && options.outfitKey.length <= C.OUTFIT_KEY_MAX) p.outfitKey = options.outfitKey;
 
-    const s: Session = { client, uid: "", profile: rules.newProfile(), rev: 0, readonly: false, queue: Promise.resolve(), match: null };
+    const s: Session = { client, uid: "", profile: rules.newProfile(), rev: 0, readonly: false, queue: Promise.resolve(), match: null, game: null };
     this.sessions.set(client.sessionId, s);
     this.state.players.set(client.sessionId, p);
     client.send("hello", { now: Date.now(), x: p.x, z: p.z });
@@ -215,15 +223,19 @@ export class HubRoom extends Room<{ state: HubState }> {
     this.parties.leave(client.sessionId);
     const s = this.sessions.get(client.sessionId);
     if (code !== CloseCode.CONSENTED && s) {
+      s.game?.dropped(client.sessionId);
       try {
         s.client = await this.allowReconnection(client, C.RECONNECT_SECONDS);
         s.client.send("hello", { now: Date.now() });
         this.sendProfile(s);
+        s.game?.returned(client.sessionId);
         return;
       } catch {
         // Did not come back.
       }
     }
+    if (this.sessions.get(client.sessionId) !== s) return;
+    await s?.game?.leave(client.sessionId); // it still has something to pay in
     if (this.sessions.get(client.sessionId) === s) this.forget(client.sessionId);
   }
 
@@ -250,6 +262,7 @@ export class HubRoom extends Room<{ state: HubState }> {
       for (const [sid, other] of this.sessions) {
         if (other === s || other.uid !== uid) continue;
         this.parties.leave(sid);
+        void other.game?.leave(sid);
         this.forget(sid);
         other.client.send("replaced", {});
         other.client.leave(CloseCode.CONSENTED);
@@ -384,7 +397,7 @@ export class HubRoom extends Room<{ state: HubState }> {
     }
   }
 
-  // --- For the game rooms in this process ---
+  // --- For the games in this process ---
   profileFor(id: string): Profile | null {
     return this.sessions.get(id)?.profile ?? null;
   }
@@ -393,13 +406,9 @@ export class HubRoom extends Room<{ state: HubState }> {
     const s = this.sessions.get(id);
     return s ? this.act(s.client, action, change) : { ok: false, error: "gone" };
   }
-  isSame(id: string, uid: string): boolean {
-    const s = this.sessions.get(id);
-    return !!s && s.uid === uid;
-  }
-  nowAway(id: string): void {
-    const p = this.state.players.get(id);
-    if (p) p.away = true;
+  // A game's word to one of its players.
+  tellGame(id: string, type: string, m: unknown): void {
+    this.sessions.get(id)?.client.send("g", [type, m]);
   }
   private guest(id: string): Guest | null {
     const s = this.sessions.get(id);
@@ -408,29 +417,27 @@ export class HubRoom extends Room<{ state: HubState }> {
     return { hub: this.roomId, sid: id, uid: s.uid, name: p.name, wins: p.wins, look: { hand: p.hand, wear: p.wear, skin: p.skin, outfitKey: p.outfitKey, equipped: p.equipped } };
   }
 
-  private async startParty(d: any, members: string[]) {
-    // Their places in a game first, all together. Without one the door still opens: the browser can
-    // play alone.
-    const door = { ...d }; // the door may open again for others meanwhile
+  private startParty(d: any, members: string[]) {
+    // Their places in a game first, all together.
     const guests = members.map((id) => this.guest(id)).filter((g): g is Guest => !!g);
     const club = (this as any)._listing?.private ? this.roomId : "";
-    const seats = await seatParty(d.mode, d.difficulty, club, guests).catch((err): any[] => (console.warn("[HubRoom] no game room", err), []));
-    const seatOf = new Map(guests.map((g, i) => [g.sid, seats[i]]));
+    const game = seatParty(d.mode, d.difficulty, club, guests);
     const players = members.map((id, i) => ({ id, name: this.state.players.get(id)?.name ?? "Player", leader: i === 0 }));
     for (const id of members) {
       const s = this.sessions.get(id);
       const p = this.state.players.get(id);
       if (!s || !p) continue;
-      this.handOff(s, { ...matchFor(door, players), seat: seatOf.get(id) });
+      this.handOff(s, matchFor(d, players), game);
       this.clock.setTimeout(() => {
         if (s.match) p.away = true;
       }, 1500);
     }
   }
 
-  private handOff(s: Session, match: any) {
+  private handOff(s: Session, match: any, game: Game) {
     s.match = { ...match, startedAt: Date.now() };
-    s.client.send("startMatch", match);
+    s.game = game;
+    s.client.send("startMatch", { ...match, game: game.id });
   }
 
   /**
@@ -443,6 +450,7 @@ export class HubRoom extends Room<{ state: HubState }> {
     if (!s || !p) return;
     const match = s.match;
     s.match = null;
+    s.game = null;
     p.away = false;
     if (!match) return;
     // Nobody finishes faster than the clock on this server says.

@@ -2,6 +2,7 @@
 export const ROOM_MAX_CLIENTS = 20; // players per hub (the deploy workflow reads this as roomSize)
 
 export const GAME_MAX_CLIENTS = 10; // players in one game behind the doors
+export const READY_SECONDS = 40; // how long a place in a game waits for a slow browser
 
 export const PROD = process.env.NODE_ENV === "production";
 // This game's slug on Boxity (keep in step with GAME_SLUG in the client's src/config.js).
