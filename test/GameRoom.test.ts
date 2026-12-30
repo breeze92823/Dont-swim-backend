@@ -216,6 +216,8 @@ describe("a game", function () {
     const id = g.sessionId;
     // The library only reconnects a connection that has lasted for a while.
     h.reconnection.minUptime = 0;
+    // Stay away long enough for the others to be told: that happens only every 200 ms.
+    h.reconnection.minDelay = 600;
     h.connection.close(4010);
     await until(() => room.players.get(id)?.away);
     assert.strictEqual(room.core.players.get(id).away, true);
