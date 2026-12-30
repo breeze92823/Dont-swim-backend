@@ -198,6 +198,37 @@ describe("a game", function () {
     }
   });
 
+  it("starts at Stage 1 again after leaving, keeps what was earned, and the valve skips nothing", async () => {
+    const p0: any = { ...newProfile(), coins: 300 };
+    p0.game = { ...p0.game, highest: 7, cleared: 6, stars: { 1: ["safe"] } };
+    store.docs.set("dev_again", { profile: p0, rev: 1, name: "x" });
+    const a = await join("A", { devId: "again" });
+    const [g] = await play([a]);
+    const p = inCore(g);
+    assert.deepStrictEqual([p.stage, p.hall, p.reached], [1, 0, 1], "an old save does not start further on");
+    g.send("valve", { stage: 2 });
+    await sleep(80);
+    assert.strictEqual(p.stage, 1, "not reached in this run");
+    // Further on in this run: there the valve does work, both ways.
+    roomOf(g).core.enter(p, 3, 0);
+    for (const stage of [1, 3]) {
+      g.send("valve", { stage });
+      await until(() => p.stage === stage);
+    }
+    g.send("valve", { stage: 4 });
+    await sleep(80);
+    assert.strictEqual(p.stage, 3);
+    assert.strictEqual(g.last("place").reached, 3);
+    g.send("quit");
+    await until(() => g.last("bye"));
+    await sleep(3600); // the door opens again
+    const [again] = await play([a]);
+    const q = inCore(again);
+    assert.deepStrictEqual([q.stage, q.hall, q.reached], [1, 0, 1]);
+    assert.deepStrictEqual([q.progress.highest, q.progress.stars[1]], [7, ["safe"]]);
+    assert.strictEqual(again.last("me").profile.coins, 300);
+  });
+
   it("puts back whoever moves faster than possible", async () => {
     const [g] = await play([await join("A")]);
     const p = inCore(g);

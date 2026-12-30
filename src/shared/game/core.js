@@ -88,10 +88,11 @@ export class GameCore {
       stage: 1, hall: 0, run: newRun(), stones: 3, flare: 0, touched: new Set(), walked: new Map(), clock: 0, started: false,
       through: false, held: 0, dead: false, paused: false, away: false, hover: 0, heardAt: this.time, throwAt: 0, pileAt: 0, pushAt: 0, pushed: new Map(), wrong: 0, streak: 0,
       coins: new Set(), tally: {}, tallyAt: 0, found: 0, swings: 0, hooked: -99, boosted: 0, tank: 0, bubbleAt: 0, useAt: 0, lost: null, work: null, fails: {},
+      reached: 1, // the furthest stage of this run: whoever leaves the game starts at Stage 1 again
     }
     this.players.set(id, p)
     this.outfit(p)
-    this.enter(p, stage ?? Math.min(p.progress.highest, STAGES.length), 0)
+    this.enter(p, stage ?? 1, 0)
     // What the pump brought up while they were away, and today's gift.
     void this.deal(p, 'welcome', (g) => welcome(g, Date.now(), earn, this.eventMult()), true)
     return p
@@ -118,7 +119,7 @@ export class GameCore {
   // Back after a lost connection: the same place, as it is now.
   again(p) {
     const h = this.hallOf(p)
-    this.send(p.id, 'place', { stage: p.stage, hall: p.hall, x: r2(p.x), y: r2(p.y), z: r2(p.z), facing: p.facing, hearts: p.run.hearts, stones: p.stones, flare: p.flare, again: true, dead: p.dead, clock: p.clock, ...this.scene(h) })
+    this.send(p.id, 'place', { stage: p.stage, hall: p.hall, x: r2(p.x), y: r2(p.y), z: r2(p.z), facing: p.facing, hearts: p.run.hearts, stones: p.stones, flare: p.flare, again: true, dead: p.dead, clock: p.clock, reached: p.reached, ...this.scene(h) })
   }
   leave(id) {
     if (this.monster?.id === id) {
@@ -157,6 +158,7 @@ export class GameCore {
     const changed = p.stage !== stage || p.hall !== hall
     p.stage = stage
     p.hall = hall
+    p.reached = Math.max(p.reached, stage)
     const h = this.hallOf(p)
     p.work = null
     // Nobody else is at it: the wheels are as they were. With friends inside, what is open stays open.
@@ -180,7 +182,7 @@ export class GameCore {
       p.coins.clear()
     }
     comeBack(p.run, this.time)
-    this.send(p.id, 'place', { stage, hall, x: r2(p.x), y: p.y, z: r2(p.z), facing: p.facing, hearts: p.run.hearts, stones: p.stones, flare: p.flare, stay, ...this.scene(h) })
+    this.send(p.id, 'place', { stage, hall, x: r2(p.x), y: p.y, z: r2(p.z), facing: p.facing, hearts: p.run.hearts, stones: p.stones, flare: p.flare, stay, reached: p.reached, ...this.scene(h) })
   }
   // What somebody new to a hall has to know.
   scene(h) {
@@ -319,7 +321,7 @@ export class GameCore {
     if (!p.held && !p.dead) this.enter(p, p.stage, p.hall)
   }
   on_valve(p, m) {
-    if (!Number.isInteger(m?.stage) || m.stage < 1 || m.stage > topStage(p.progress) || areaOf(p.x, p.z, this.hallOf(p).course) !== 'spawn') return
+    if (!Number.isInteger(m?.stage) || m.stage < 1 || m.stage > Math.min(p.reached, topStage(p.progress)) || areaOf(p.x, p.z, this.hallOf(p).course) !== 'spawn') return
     this.enter(p, m.stage, 0, true)
   }
   // The keeper's counter, the wall shop and the backpack.
@@ -437,7 +439,7 @@ export class GameCore {
     p.lost = null
     Object.assign(p, best, { vx: 0, vz: 0, mode: 'ground', under: false, dead: false, held: 0, hover: 0, wrong: 0 })
     comeBack(p.run, this.time)
-    this.send(p.id, 'place', { stage: p.stage, hall: p.hall, ...best, facing: Math.PI, hearts: p.run.hearts, stones: p.stones, flare: p.flare, again: true, revived: true, clock: p.clock, ...this.scene(h) })
+    this.send(p.id, 'place', { stage: p.stage, hall: p.hall, ...best, facing: Math.PI, hearts: p.run.hearts, stones: p.stones, flare: p.flare, again: true, revived: true, clock: p.clock, reached: p.reached, ...this.scene(h) })
   }
   // A swing from one of the rings on the ceiling.
   on_hook(p, m) {
@@ -491,6 +493,7 @@ export class GameCore {
     const o = nextOrigin(course)
     p.stage = to.stage
     p.hall = to.hall
+    p.reached = Math.max(p.reached, to.stage)
     p.hallAt = this.time
     p.x -= o.x
     p.z -= o.z
@@ -507,7 +510,7 @@ export class GameCore {
     else p.flare = p.can.flare ? FLARE.burn : 0
     if (!to.hall) p.swings = 0
     this.judge(p, n)
-    this.send(p.id, 'moved', { stage: p.stage, hall: p.hall, flare: p.flare, ...this.scene(n) })
+    this.send(p.id, 'moved', { stage: p.stage, hall: p.hall, flare: p.flare, reached: p.reached, ...this.scene(n) })
   }
   pace() {
     return MOVE.run * Math.max(1, this.knobs().moveSpeed ?? 1)

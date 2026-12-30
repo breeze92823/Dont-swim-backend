@@ -5,6 +5,7 @@
 import { GEAR, MEDIC, MEDIC_MAX } from '../economy.js'
 import { LAST_STAGE, UPGRADES_PER, incomeAt, starsOf } from './campaign.js'
 
+const NEAR = 3 // the furthest stage a quest asks for
 export const dayOf = (now) => Math.floor(now / 86400000)
 const pickOne = (list, rand) => list[Math.floor(rand() * list.length)]
 
@@ -20,7 +21,8 @@ export const QUESTS = {
   swim: { text: (n) => `Swim ${n} m`, make: () => 150 },
   dive: { text: (n) => `Spend ${n} s under water`, make: () => 25 },
   chest: { text: () => 'Open a chest', make: () => 1 },
-  newest: { text: (n, g) => `Finish Stage ${Math.min(LAST_STAGE, g.highest)}`, make: (g) => (g.highest > 1 ? 1 : 0) },
+  // Every run starts at Stage 1, so never one that is hours away.
+  newest: { text: (n, g) => `Finish Stage ${Math.min(NEAR, g.highest)}`, make: (g) => (g.highest > 1 ? 1 : 0) },
 }
 export const QUEST_PAY = { each: 5, grand: 14 } // minutes of the player's income
 const PRIZES = [['medic', 'medkit'], ['medic', 'lifebuoy'], ['gear', 'extraFlare', 2], ['gear', 'powerPush', 5], ['medic', 'energy', 2]]
@@ -44,7 +46,7 @@ export function roll(p, now, rand) {
   const list = []
   while (list.length < 3 && fits.length) {
     const id = fits.splice(Math.floor(rand() * fits.length), 1)[0]
-    list.push({ id, goal: QUESTS[id].make(g), n: 0, stage: id === 'newest' ? Math.min(LAST_STAGE, g.highest) : 0, paid: false })
+    list.push({ id, goal: QUESTS[id].make(g), n: 0, stage: id === 'newest' ? Math.min(NEAR, g.highest) : 0, paid: false })
   }
   g.daily = { day: dayOf(now), list, grand: false }
   return { ok: true, list }
