@@ -1,0 +1,345 @@
+{
+ "1/0": {
+  "safe": 37.2,
+  "normal": 31.9,
+  "risky": 31.7
+ },
+ "2/0": {
+  "safe": 44.1,
+  "normal": 38.3,
+  "risky": 34.3
+ },
+ "3/0": {
+  "safe": 38.1,
+  "normal": 33.2,
+  "risky": 32.8
+ },
+ "4/0": {
+  "safe": 39,
+  "normal": 35.5,
+  "risky": 34.9
+ },
+ "4/1": {
+  "safe": 48.3,
+  "normal": 43.9,
+  "risky": 43.6
+ },
+ "5/0": {
+  "safe": 45.9,
+  "normal": 45.2,
+  "risky": 41.8,
+  "hidden": 44.2
+ },
+ "5/1": {
+  "safe": 49.3,
+  "normal": 54.9,
+  "risky": 38.8,
+  "hidden": 48.8
+ },
+ "6/0": {
+  "safe": 52.6,
+  "normal": 36.5,
+  "risky": 43.9,
+  "hidden": 44.2
+ },
+ "6/1": {
+  "safe": 55.9,
+  "normal": 40.2,
+  "risky": 59.5,
+  "hidden": 48.8
+ },
+ "7/0": {
+  "safe": 47.5,
+  "normal": 51,
+  "risky": 43.8,
+  "hidden": 46.2
+ },
+ "7/1": {
+  "safe": 57,
+  "normal": 61.1,
+  "risky": 58.4,
+  "hidden": 54.1
+ },
+ "8/0": {
+  "safe": 45.9,
+  "normal": 39.5,
+  "risky": 38.7,
+  "hidden": 44.2
+ },
+ "8/1": {
+  "safe": 55.2,
+  "normal": 48.7,
+  "risky": 47.3,
+  "hidden": 52.1
+ },
+ "9/0": {
+  "safe": 45.8,
+  "normal": 44.5,
+  "risky": 43.5,
+  "hidden": 41
+ },
+ "9/1": {
+  "safe": 47.4,
+  "normal": 32,
+  "risky": 46.4,
+  "hidden": 44.7
+ },
+ "9/2": {
+  "safe": 55,
+  "normal": 54.3,
+  "risky": 51,
+  "hidden": 48
+ },
+ "10/0": {
+  "safe": 48.2,
+  "normal": 49.1,
+  "risky": 41.7,
+  "hidden": 46.2
+ },
+ "10/1": {
+  "safe": 55.2,
+  "normal": 48.8,
+  "risky": 52.3,
+  "hidden": 52.1
+ },
+ "10/2": {
+  "safe": 58.5,
+  "normal": 48.7,
+  "risky": 69.4,
+  "hidden": 57.8
+ },
+ "11/0": {
+  "safe": 55.9,
+  "normal": 44.7,
+  "risky": 41.8,
+  "hidden": 46.2
+ },
+ "11/1": {
+  "safe": 64.5,
+  "normal": 61.6,
+  "risky": 50,
+  "hidden": 52.8
+ },
+ "11/2": {
+  "safe": 69.1,
+  "normal": 63.7,
+  "risky": 54.6,
+  "hidden": 59.3
+ },
+ "12/0": {
+  "safe": 47.5,
+  "normal": 46.3,
+  "risky": 49.2,
+  "hidden": 47.4
+ },
+ "12/1": {
+  "safe": 56.4,
+  "normal": 57.9,
+  "risky": 58.1,
+  "hidden": 56.9
+ },
+ "12/2": {
+  "safe": 64.4,
+  "normal": 68.1,
+  "risky": 67,
+  "hidden": 64.4
+ },
+ "13/0": {
+  "safe": 48.7,
+  "normal": 34.8,
+  "risky": 41.9,
+  "hidden": 47.8
+ },
+ "13/1": {
+  "safe": 57.2,
+  "normal": 39.3,
+  "risky": 38.1,
+  "hidden": 55.1
+ },
+ "13/2": {
+  "safe": 73.7,
+  "normal": 45.1,
+  "risky": 42.2,
+  "hidden": 62.9
+ },
+ "14/0": {
+  "safe": 50,
+  "normal": 42.8,
+  "risky": 42.9,
+  "hidden": 47.4
+ },
+ "14/1": {
+  "safe": 55.5,
+  "normal": 50.1,
+  "risky": 47.8,
+  "hidden": 52.8
+ },
+ "14/2": {
+  "safe": 59.1,
+  "normal": 42.4,
+  "risky": 56.7,
+  "hidden": 59.3
+ },
+ "14/3": {
+  "safe": 77.4,
+  "normal": 55.9,
+  "risky": 71.2,
+  "hidden": 65
+ },
+ "15/0": {
+  "safe": 42.5,
+  "normal": 67,
+  "risky": 75.7,
+  "hidden": 34.3
+ },
+ "15/1": {
+  "safe": 55,
+  "normal": 85.5,
+  "risky": 80,
+  "hidden": 38.4
+ },
+ "15/2": {
+  "safe": 51.8,
+  "normal": 84.8,
+  "risky": 92.8,
+  "hidden": 40.7
+ },
+ "15/3": {
+  "safe": 52.8,
+  "normal": 99.3,
+  "risky": 113.6,
+  "hidden": 44.3
+ },
+ "16/0": {
+  "safe": 48.6,
+  "normal": 43.8,
+  "risky": 43,
+  "hidden": 59.6
+ },
+ "16/1": {
+  "safe": 57.6,
+  "normal": 60.5,
+  "risky": 52.6,
+  "hidden": 62.4
+ },
+ "16/2": {
+  "safe": 65.2,
+  "normal": 70.4,
+  "risky": 61.8,
+  "hidden": 71.1
+ },
+ "16/3": {
+  "safe": 82,
+  "normal": 81.1,
+  "risky": 62.9,
+  "hidden": 80.2
+ },
+ "17/0": {
+  "safe": 49.3,
+  "normal": 45.2,
+  "risky": 42.9,
+  "hidden": 48.8
+ },
+ "17/1": {
+  "safe": 59.4,
+  "normal": 52.5,
+  "risky": 50.4,
+  "hidden": 56.4
+ },
+ "17/2": {
+  "safe": 66.1,
+  "normal": 60.6,
+  "risky": 56.6,
+  "hidden": 63.5
+ },
+ "17/3": {
+  "safe": 69.7,
+  "normal": 70.4,
+  "risky": 61.6,
+  "hidden": 69.9
+ },
+ "18/0": {
+  "safe": 49.3,
+  "normal": 45.2,
+  "risky": 42.9,
+  "hidden": 48.8
+ },
+ "18/1": {
+  "safe": 59.6,
+  "normal": 57.6,
+  "risky": 51.6,
+  "hidden": 57.8
+ },
+ "18/2": {
+  "safe": 79.4,
+  "normal": 62.2,
+  "risky": 58.3,
+  "hidden": 65
+ },
+ "18/3": {
+  "safe": 87.1,
+  "normal": 62.8,
+  "risky": 74.6,
+  "hidden": 71.2
+ },
+ "19/0": {
+  "safe": 56.1,
+  "normal": 58.6,
+  "risky": 53.6,
+  "hidden": 52.1
+ },
+ "19/1": {
+  "safe": 59.9,
+  "normal": 69.3,
+  "risky": 61.6,
+  "hidden": 59.3
+ },
+ "19/2": {
+  "safe": 67.4,
+  "normal": 67.3,
+  "risky": 61.2,
+  "hidden": 65.9
+ },
+ "19/3": {
+  "safe": 78.2,
+  "normal": 76.7,
+  "risky": 60.4,
+  "hidden": 73.2
+ },
+ "20/0": {
+  "safe": 57.2,
+  "normal": 39.3,
+  "risky": 53,
+  "hidden": 55.1
+ },
+ "20/1": {
+  "safe": 59.5,
+  "normal": 63.1,
+  "risky": 64.4,
+  "hidden": 62.3
+ },
+ "20/2": {
+  "safe": 78.3,
+  "normal": 77.2,
+  "risky": 58.5,
+  "hidden": 65
+ },
+ "20/3": {
+  "safe": 58.4,
+  "normal": 103.5,
+  "risky": 98.1,
+  "hidden": 42.3
+ },
+ "20/4": {
+  "safe": 74.6,
+  "normal": 85.9,
+  "risky": 63.3,
+  "hidden": 83.6
+ },
+ "20/5": {
+  "safe": 81.3,
+  "normal": 54.8,
+  "risky": 69.1,
+  "hidden": 78
+ }
+}

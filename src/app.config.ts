@@ -1,36 +1,16 @@
 import cors from "cors";
-import { defineServer, defineRoom, monitor, playground, WebSocketTransport } from "colyseus";
+import { defineServer, defineRoom, WebSocketTransport } from "colyseus";
 
-import { WorldRoom } from "./rooms/WorldRoom.js";
+import { GameRoom } from "./rooms/GameRoom.js";
+import { HubRoom } from "./rooms/HubRoom.js";
 import { MAX_PAYLOAD_BYTES } from "./constants.js";
 
-const server = defineServer({
-  // saveProgress carries the owned boats/engines/trails/pets, over the default 4 KB message cap.
+export default defineServer({
   transport: new WebSocketTransport({ maxPayload: MAX_PAYLOAD_BYTES }),
-
-  rooms: {
-    // The client calls joinOrCreate("world", ...). Progress is shared across rooms via Mongo.
-    world: defineRoom(WorldRoom),
-  },
-
+  // The client calls joinOrCreate("hub", ...); game rooms are made by the hub (src/games.ts).
+  rooms: { hub: defineRoom(HubRoom), game: defineRoom(GameRoom) },
   express: (app) => {
-    // Readiness/liveness probe required by Bloxity Legion.
-    app.get("/health", (_req, res) => {
-      res.sendStatus(200);
-    });
-
-    // Bloxity injects CLIENT_ORIGIN in deployed environments; wildcard
-    // remains for local dev where the var isn't set.
-    app.use(cors({
-      origin: process.env.CLIENT_ORIGIN || "*",
-    }));
-
-    // Dev-only tooling -- never expose in production.
-    if (process.env.NODE_ENV !== "production") {
-      app.use("/monitor", monitor());
-      app.use("/", playground());
-    }
+    app.get("/health", (_req, res) => void res.sendStatus(200)); // Boxity's probe
+    app.use(cors({ origin: process.env.CLIENT_ORIGIN || "*" }));
   },
 });
-
-export default server;

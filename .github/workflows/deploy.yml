@@ -1,99 +1,71 @@
-name: Deploy to Bloxity Legion
+name: Deploy to Boxity Legion
 
+# main -> production channel, dev -> playtest channel. Every push ships to Boxity prod, and to Boxity
+# stage as well once the secret LEGION_DEPLOY_TOKEN_STAGE exists (docs.bloxity.io, Environments).
 on:
   push:
-    branches: [dev, main]
+    branches: [main, dev]
   pull_request:
-    branches: [dev, main]
+    branches: [main, dev]
   workflow_dispatch:
-
-env:
-  REGISTRY: ghcr.io
-  # Repo variable, set under Settings -> Secrets and variables -> Actions -> Variables.
-  # Must match the lowercase game ID created on the Bloxity "My Games" dashboard
-  # (the client's GAME_SLUG in src/config.js: bowling-roll).
-  GAME_ID: ${{ vars.LEGION_GAME_ID || secrets.LEGION_GAME_ID }}
+    inputs:
+      target: { type: choice, options: [staging, prod], default: staging }
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
+        with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run build
       - run: npm test
 
-  deploy:
-    # Pull requests only run the tests above; deploys happen on push / manual run.
+  targets:
     if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    outputs: { list: "${{ steps.t.outputs.list }}" }
+    steps:
+      - id: t
+        env: { HAS_STAGE_TOKEN: "${{ secrets.LEGION_DEPLOY_TOKEN_STAGE != '' }}" }
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo 'list=["${{ inputs.target }}"]' >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_STAGE_TOKEN" != "true" ]; then echo 'list=["prod"]' >> "$GITHUB_OUTPUT"
+          else echo 'list=["prod","staging"]' >> "$GITHUB_OUTPUT"; fi
+
+  deploy:
+    needs: targets
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    strategy:
+      fail-fast: false # a stage failure never touches prod
+      matrix: { target: "${{ fromJSON(needs.targets.outputs.list) }}" }
+    env:
+      GAME_ID: ${{ vars.LEGION_GAME_ID || secrets.LEGION_GAME_ID }}
+      LEGION_URL: ${{ matrix.target == 'staging' && 'https://legion.stage.bloxity.io' || 'https://legion.bloxity.io' }}
+      DEPLOY_TOKEN: ${{ secrets[matrix.target == 'staging' && 'LEGION_DEPLOY_TOKEN_STAGE' || 'LEGION_DEPLOY_TOKEN'] }}
+      CHANNEL: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set deploy channel
-        id: channel
+      - name: Check the deploy settings
         run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            echo "channel=prod" >> "$GITHUB_OUTPUT"
-          else
-            echo "channel=dev" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Validate required config
-        run: |
-          if [ -z "${GAME_ID}" ]; then
-            echo "::error::LEGION_GAME_ID is not set (Settings > Secrets and variables > Actions > Variables)."
-            exit 1
-          fi
-          if [ -z "${LEGION_DEPLOY_TOKEN}" ]; then
-            echo "::error::Repo secret LEGION_DEPLOY_TOKEN is not set (Settings > Secrets and variables > Actions > Secrets)."
-            exit 1
-          fi
-        env:
-          LEGION_DEPLOY_TOKEN: ${{ secrets.LEGION_DEPLOY_TOKEN }}
-
-      - name: Normalize image name to lowercase
-        run: |
-          echo "GAME_ID=${GAME_ID,,}" >> "$GITHUB_ENV"
-          echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+          [ -n "$GAME_ID" ] || { echo "::error::LEGION_GAME_ID is not set (Settings > Secrets and variables > Actions)."; exit 1; }
+          [ -n "$DEPLOY_TOKEN" ] || { echo "::error::The deploy token for ${{ matrix.target }} is not set."; exit 1; }
+      - name: Name the image
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${GAME_ID,,}-server:${{ matrix.target == 'staging' && 'stage-' || '' }}$CHANNEL-${{ github.sha }}" >> "$GITHUB_ENV"
+      - uses: docker/login-action@v3
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ env.GAME_ID }}-server:${{ steps.channel.outputs.channel }}-${{ github.sha }}
-
-      # roomSize = players per room (WorldRoom's maxClients, ROOM_MAX_CLIENTS in src/constants.ts);
-      # the Bloxity matchmaker picks the pod capacity itself, so no seatCap is sent.
-      - name: Deploy to Legion
+      - uses: docker/build-push-action@v6
+        with: { context: ., push: true, tags: "${{ env.IMAGE }}" }
+      # roomSize = players per hub (ROOM_MAX_CLIENTS). Boxity chooses the pod capacity itself.
+      - name: Deploy
         run: |
           ROOM_SIZE=$(grep -oP 'ROOM_MAX_CLIENTS\s*=\s*\K\d+' src/constants.ts)
-          if [ -z "${ROOM_SIZE}" ]; then
-            echo "::error::Could not read ROOM_MAX_CLIENTS from src/constants.ts."
-            exit 1
-          fi
-          curl -sSf -X POST "https://legion.bloxity.io/v1/apps/${GAME_ID}/deploy" \
-            -H "Authorization: Bearer ${LEGION_DEPLOY_TOKEN}" \
-            -H 'Content-Type: application/json' \
-            -d "{\"channel\":\"${CHANNEL}\",\"image\":\"${REGISTRY}/${OWNER}/${GAME_ID}-server:${CHANNEL}-${{ github.sha }}\",\"version\":\"${{ github.sha }}\",\"roomSize\":${ROOM_SIZE}}"
-        env:
-          LEGION_DEPLOY_TOKEN: ${{ secrets.LEGION_DEPLOY_TOKEN }}
-          CHANNEL: ${{ steps.channel.outputs.channel }}
+          curl -sSf -X POST "$LEGION_URL/v1/apps/$GAME_ID/deploy" \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" -H 'Content-Type: application/json' \
+            -d "{\"channel\":\"$CHANNEL\",\"image\":\"$IMAGE\",\"version\":\"${{ github.sha }}\",\"roomSize\":$ROOM_SIZE}"
