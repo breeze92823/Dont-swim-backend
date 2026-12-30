@@ -3,14 +3,15 @@
 // takes until its successor opens.   node scripts/pace.mjs [--detail]
 //
 // Crossing times come from bots walking the real halls (test/GameStages.test.ts writes
-// scripts/halls.json); halls that do not exist yet are estimated from their length.
+// scripts/halls.json). How often the worm wins and how long the wheels take is set so that the first
+// time through a stage takes as long as it does in scripts/hour.mjs, which plays the real game.
 import { existsSync, readFileSync } from 'fs'
 import { DOOR_PAY, GEAR, UNLOCKS, UPGRADES, UPGRADE_LEVELS } from '../src/shared/economy.js'
 import * as c from '../src/shared/game/campaign.js'
 import { earn, newProfile } from '../src/shared/rules.js'
 import { STAGES, courseOf } from '../src/shared/game/stages/index.js'
 
-const HALLS = [1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 6]
+const HALLS = STAGES.map((s) => s.halls.length)
 const TARGET = [4, 8, 12, 18, 25, 32, 40, 48, 55, 62, 68, 74, 80, 86, 92, 98, 104, 110, 116, 120]
 const LENGTH = {}
 STAGES.forEach((s, i) => s.halls.forEach((_, h) => (LENGTH[`${i + 1}/${h}`] = courseOf(i + 1, h, 0).hall.length)))
@@ -25,7 +26,7 @@ export const PLAYERS = {
   average: { slow: 1.9, learn: 0.75, fail: 0.05, care: 0.35, chat: 0.15, stars: 0.8, feats: 0.55 },
   casual: { slow: 2.4, learn: 0.85, fail: 0.09, care: 0.45, chat: 0.2, stars: 0.5, feats: 0.25 },
 }
-const RISK = { safe: 1, normal: 1.6, risky: 2.8, hidden: 2 }
+const RISK = { safe: 1, normal: 1.15, risky: 1.35, hidden: 1.1 }
 const TIME = { safe: 1.15, normal: 1, risky: 0.9, hidden: 1.1 }
 
 function rng(seed) {
@@ -73,10 +74,11 @@ export function play(kind, seed, { boosts = false } = {}) {
       visits.set(key, n + 1)
       const known = 1 + (who.slow - 1) * who.learn ** n
       const swim = 1 - (g.up.swim ?? 0) * 0.012
-      const one = botTime(stage, hall, route) * known * swim * (lightsOut ? 1.08 : 1)
+      // Looking for the wheels is most of it, until one knows where they can be.
+      const one = (botTime(stage, hall, route) * (1.2 + 0.4 * 0.8 ** n) + 14) * known * swim * (lightsOut ? 1.08 : 1)
       // Later halls punish mistakes more often; practice and quieter strokes help.
-      let fail = Math.min(0.72, who.fail * (1 + stage * 0.42) * RISK[route] * harder * 0.86 ** Math.min(n, 6) * (1 - (g.up.quiet ?? 0) * 0.02))
-      par += LENGTH[`${stage}/${hall}`] / c.PAR_SPEED
+      let fail = Math.min(0.71, who.fail * 4.6 * (1 + Math.min(stage, 9) * 0.3) * RISK[route] * harder * 0.86 ** Math.min(n, 6) * (1 - (g.up.quiet ?? 0) * 0.02))
+      par += LENGTH[`${stage}/${hall}`] / c.PAR_SPEED + 54
       while (rand() < fail) {
         clean = false
         s += one * (0.25 + rand() * 0.6) + 16 // up to where it happened, the death screen, the tunnel again

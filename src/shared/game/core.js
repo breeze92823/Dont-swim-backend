@@ -4,11 +4,13 @@
 // EDIT ONLY in Dont-swim-backend/src/shared: `npm run sync-shared` copies it into the client.
 import { MEDIC, MONSTER_PAY } from '../economy.js'
 import { buy, earn, equip, newProfile } from '../rules.js'
-import { PAR_SPEED, doorPay, buyGear, finishEndless, finishStage, gateLeft, openChest, payGate, perks, spend, upgrade } from './campaign.js'
+import { doorPay, buyGear, finishEndless, finishStage, gateLeft, openChest, parOf, payGate, perks, spend, upgrade } from './campaign.js'
 import { Dynamics } from './dynamics.js'
 import { count, find, findIn, roll, todays, welcome } from './daily.js'
 import { pickupsOf } from './pickups.js'
 import { FLARE, burnFlare, newFlare, tossFlare } from './flare.js'
+import { hopsOf } from './hops.js'
+import { WHEEL, drawLocks } from './locks.js'
 import { Nav } from './nav.js'
 import { SPAWN_POINT, SPOTS, areaOf, buildSolids, nextOrigin, routesWalked } from './place.js'
 import { HEARTS, caught, comeBack, newRun } from './run.js'
@@ -46,7 +48,8 @@ class Hall {
     this.solids = buildSolids(this.course, true)
     this.dyn = new Dynamics(this.course, this.solids)
     const n = this.course.safe ? 0 : (this.course.worms ?? 1)
-    this.worms = Array.from({ length: n }, (_, i) => new Worm(this.solids, { level: core.level, rand: core.rand, nav: navOf(this.course, this.solids), small: i > 0, deafness: this.course.hush }))
+    this.worms = Array.from({ length: n }, (_, i) => new Worm(this.solids, { level: core.level, rand: core.rand, nav: navOf(this.course, this.solids), small: i > 0, stage, hops: hopsOf(this.course) }))
+    if (this.course.locks) this.dyn.shuffle(drawLocks(this.course, core.rand))
     this.find = findIn(this.course)
     this.floor = new Map(this.course.platforms.map((f, i) => [this.solids.byId[f.id], i]))
     this.flares = [] // lying or flying: { n, by, ...flare }
@@ -84,7 +87,7 @@ export class GameCore {
       x: 0, y: DECK, z: 40, vx: 0, vz: 0, facing: 0, mode: 'ground', under: false, sprinting: false, on: null, quiet: 1, safe: true,
       stage: 1, hall: 0, run: newRun(), stones: 3, flare: 0, touched: new Set(), walked: new Map(), clock: 0, started: false,
       through: false, held: 0, dead: false, paused: false, away: false, hover: 0, heardAt: this.time, throwAt: 0, pileAt: 0, pushAt: 0, pushed: new Map(), wrong: 0, streak: 0,
-      coins: new Set(), tally: {}, tallyAt: 0, found: 0, swings: 0, hooked: -99, boosted: 0, tank: 0, bubbleAt: 0, useAt: 0, lost: null,
+      coins: new Set(), tally: {}, tallyAt: 0, found: 0, swings: 0, hooked: -99, boosted: 0, tank: 0, bubbleAt: 0, useAt: 0, lost: null, work: null, fails: {},
     }
     this.players.set(id, p)
     this.outfit(p)
@@ -149,11 +152,15 @@ export class GameCore {
   // Into the spawn room at the head of a hall's tunnel.
   enter(p, stage, hall, stay = false) {
     p.hallAt = this.time
-    if (stage === ENDLESS && !p.run.hearts) hall = 0 // all hearts gone: from the start again
+    // All hearts gone: the whole stage again. The long ones (four halls and more) have a point half way.
+    if (!p.run.hearts) hall = stage !== ENDLESS && STAGES[stage - 1].halls.length > 3 && hall > 1 ? 2 : 0
     const changed = p.stage !== stage || p.hall !== hall
     p.stage = stage
     p.hall = hall
     const h = this.hallOf(p)
+    p.work = null
+    // Nobody else is at it: the wheels are as they were. With friends inside, what is open stays open.
+    if (h.course.locks && ![...this.mates(p)].some((q) => q !== p && q.z < 0 && !q.dead)) h.dyn.lockUp()
     const a = this.rand() * Math.PI * 2
     const r = Math.sqrt(this.rand()) * SPAWN_POINT.radius
     Object.assign(p, { x: stay ? p.x : SPAWN_POINT.x + Math.cos(a) * r, y: SPAWN_POINT.y, z: stay ? p.z : SPAWN_POINT.z + Math.sin(a) * r, vx: 0, vz: 0, facing: SPAWN_POINT.facing, mode: 'ground', under: false, on: null, held: 0, dead: false, hover: 0, wrong: 0, started: false, through: false })
@@ -196,9 +203,10 @@ export class GameCore {
     const [x, y, z, vx, vz, facing, flags] = m
     // Faster than anything can go? One long step is forgiven (a stutter), a habit is not.
     const far = Math.hypot(x - p.x, z - p.z)
-    const most = (MOVE.sprint * 1.35 * Math.max(1, this.knobs().moveSpeed ?? 1) + (p.shoved > this.time ? PUSH.power : 0) + (this.time < p.boosted ? 2 : 0) + (p.hooked > this.time - HOOK.most - 1 ? HOOK.speed : 0)) * (dt + 0.25) + 0.6
+    const most = (MOVE.most * 1.35 * Math.max(1, this.knobs().moveSpeed ?? 1) + (p.shoved > this.time ? PUSH.power : 0) + (this.time < p.boosted ? 2 : 0) + (p.hooked > this.time - HOOK.most - 1 ? HOOK.speed : 0)) * (dt + 0.25) + 0.6
     p.wrong = Math.max(0, p.wrong - dt * 0.5)
     if (this.gateShut(p) && z < 0.9) return this.send(p.id, 'fix', [r2(p.x), r2(p.y), r2(Math.max(p.z, 1.9))])
+    if (h.dyn.left && z < -h.course.hall.length - 0.2) return this.send(p.id, 'fix', [r2(p.x), r2(p.y), r2(Math.max(p.z, -h.course.hall.length + 0.8))])
     if (far > most || y > h.course.hall.height || y < -8 || Math.abs(x) > h.course.hall.half + 1 || z > 48 || z < -h.course.hall.length - 24) {
       if (++p.wrong > 1.5) {
         p.heardAt = this.time
@@ -460,6 +468,15 @@ export class GameCore {
   }
   on_turn(p, m) {
     const h = this.hallOf(p)
+    if (m?.w !== undefined) {
+      // One of the wheels that open the way out: it takes a moment, and it squeals.
+      const w = h.dyn.wheels[m.w]
+      if (!w || h.dyn.open[w.k] || p.work || p.dead || p.held || p.paused || p.mode !== 'ground' || Math.hypot(w.x - p.x, w.z - p.z) > WHEEL.reach + 0.9) return
+      p.work = { w, left: WHEEL.time, x: p.x, z: p.z }
+      for (const q of h.worms) q.called(w.x, w.z)
+      this.tell(p.stage, p.hall, 'act', { id: p.id, a: 'wheel', w: m.w })
+      return
+    }
     const v = h.dyn.valves[m?.i]
     if (v && !p.dead && !p.held && Math.hypot(v.x - p.x, v.z - p.z) < 3.2) h.dyn.turn(m.i)
   }
@@ -492,12 +509,15 @@ export class GameCore {
     this.judge(p, n)
     this.send(p.id, 'moved', { stage: p.stage, hall: p.hall, flare: p.flare, ...this.scene(n) })
   }
+  pace() {
+    return MOVE.run * Math.max(1, this.knobs().moveSpeed ?? 1)
+  }
   // Through the exit of a hall.
   out(p, course) {
-    if (p.through) return
+    if (p.through || this.hallOf(p).dyn.left) return
     p.through = true
     if (p.stage === ENDLESS) {
-      const real = this.time - p.hallAt >= (course.hall.length / MOVE.sprint) * 0.8
+      const real = this.time - p.hallAt >= (course.hall.length / this.pace()) * 0.8
       const report = { week: this.week, halls: p.hall + 1, real, level: this.level, lightsOut: this.lightsOut }
       return void this.bank.change(p.id, 'endless', (q) => finishEndless(q, report, earn, this.eventMult()), true).then((r) => {
         if (this.players.get(p.id) !== p) return
@@ -506,7 +526,7 @@ export class GameCore {
       })
     }
     p.walked.set(p.hall, routesWalked(course, p.touched))
-    p.par = (p.par ?? 0) + course.hall.length / PAR_SPEED
+    p.par = (p.par ?? 0) + parOf(course)
     if (p.hall < course.of - 1) return this.send(p.id, 'checkpoint', {})
     // Paid for the whole stage: whoever came back to its last hall has to walk the others again first.
     if (p.walked.size === course.of) this.cleared(p, course)
@@ -516,12 +536,13 @@ export class GameCore {
   }
   cleared(p, course) {
     const id = p.stage
+    delete p.fails[id]
     const all = p.walked.get(0) ?? []
     const routes = all.filter((r) => [...p.walked.values()].every((w) => w.includes(r)))
     const time = p.clock
     p.streak = ++p.run.streak
     // Nobody crosses faster than running the straight line would take.
-    const least = (course.hall.length / MOVE.sprint) * course.of * 0.8
+    const least = (course.hall.length / this.pace()) * course.of * 0.8
     const report = { stage: id, halls: course.of, routes, time, real: time >= least, streak: p.streak, level: this.level, lightsOut: this.lightsOut, found: p.found }
     report.clean = !p.slipped
     report.par = p.par
@@ -665,8 +686,32 @@ export class GameCore {
       p.tallyAt = this.time + 4
       this.flush(p)
     }
+    if (p.work) this.working(p, h, dt)
     if (area === 'exit' && p.started) this.out(p, h.course)
     if (p.started && !p.paused) p.clock += dt
+  }
+  // Turning a wheel: let go of it, or be thrown off, and it springs back.
+  working(p, h, dt) {
+    const { work } = p
+    if (p.paused) return
+    if (p.mode !== 'ground' || Math.hypot(p.x - work.x, p.z - work.z) > WHEEL.stray || h.dyn.open[work.w.k]) {
+      p.work = null
+      return this.send(p.id, 'wheel', { left: 0, ok: h.dyn.open[work.w.k] })
+    }
+    if ((work.left -= dt) > 0) return
+    p.work = null
+    h.dyn.unlock(work.w.k, work.w)
+    this.send(p.id, 'wheel', { left: 0, ok: true })
+  }
+  // Off the pipe, to whichever side is nearer to falling.
+  shaken(h, w, all) {
+    for (const p of all) {
+      if (p.mode !== 'ground' || !p.on?.pipe || p.safe || Math.hypot(p.x - w.x, p.z - w.z) > 5) continue
+      const along = p.on.x1 - p.on.x0 > p.on.z1 - p.on.z0
+      const s = this.rand() < 0.5 ? -1 : 1
+      p.shoved = this.time + 1.5
+      this.send(p.id, 'pushed', { by: '', worm: true, vx: along ? 0 : s * 5.5, vz: along ? s * 5.5 : 0, up: 2.6 })
+    }
   }
   stepHall(h, all, dt, stage, hall) {
     const { solids, dyn } = h
@@ -702,8 +747,8 @@ export class GameCore {
     const about = all.filter((p) => !p.dead && !p.held && !p.away && p.z < 8 && p.z > -h.course.hall.length)
     for (const p of about) {
       if (p.mode === 'swim' && p.was !== 'swim') for (const w of h.worms) w.hear(p.x, p.z, 'splash')
-      // Where everything echoes, running is as loud as falling in.
-      if (h.course.hush && p.mode === 'ground' && p.sprinting && Math.hypot(p.vx, p.vz) > 6 && this.time > (p.loudAt ?? 0)) {
+      // Where everything echoes, coming down from a jump is as loud as falling in. A jetpack always is.
+      if (((h.course.hush && p.mode === 'ground' && p.was === 'air') || (p.can.jetpack && p.mode === 'air' && p.hover > 1)) && this.time > (p.loudAt ?? 0)) {
         p.loudAt = this.time + 0.8
         for (const w of h.worms) w.hear(p.x, p.z, 'splash')
       }
@@ -716,13 +761,18 @@ export class GameCore {
       for (const w of h.worms) w.rouse(p.x, p.z)
     }
     if (this.withWorm) {
+      // Easier, bit by bit, from the fifth death in the same stage on; the one who struggles least counts.
+      let fails = 99
+      for (const p of about) fails = Math.min(fails, p.fails[stage] ?? 0)
+      const mercy = about.length ? Math.min(1, Math.max(0, fails - 4) * 0.12) : 0
       h.worms.forEach((w, k) => {
+        w.mercy = mercy
         w.step(dt, about)
         for (const e of w.events.splice(0)) {
           if (e.type === 'catch') {
             this.grab(h, e.id, k)
             if (w.driver) this.fed(this.level)
-          }
+          } else if (e.type === 'ram') this.shaken(h, w, about)
           this.tell(stage, hall, 'worm', { ...e, x: r2(e.x), z: r2(e.z), k })
         }
       })
@@ -736,6 +786,7 @@ export class GameCore {
     const out = caught(p.run)
     p.slipped = true
     p.held = 1.7
+    p.fails[p.stage] = (p.fails[p.stage] ?? 0) + 1
     p.vx = p.vz = 0
     p.streak = p.run.streak
     this.send(id, 'caught', { hearts: p.run.hearts, out })

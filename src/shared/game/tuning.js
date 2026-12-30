@@ -7,8 +7,8 @@ export const BOTTOM = -5 // the floor of every hall, under water
 export const BODY = { radius: 0.42, height: 1.8, eye: 1.65 }
 
 export const MOVE = {
-  run: 5.5,
-  sprint: 7.5,
+  run: 5.5, // the only speed on land: there is no running faster
+  most: 7.5, // nothing a player does alone goes faster (used by the server's check, not by movement)
   accel: 60,
   decel: 50,
   airAccel: 20,

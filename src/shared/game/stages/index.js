@@ -3,6 +3,7 @@
 // EDIT ONLY in Dont-swim-backend/src/shared: `npm run sync-shared` copies it into the client.
 import { makeHall, paintArrows, random } from '../gen.js'
 import * as T from '../twists.js'
+import { LOCKS, lockPlaces } from '../locks.js'
 import { maze } from './maze.js'
 import { basin } from './stage1.js'
 import { movingFloors } from './stage2.js'
@@ -24,20 +25,22 @@ const hall = (stage, index, length, arrows, twist, o = {}) => (v) => {
 // Each: { id, name, dark, halls: [(variant) => course] }
 export const STAGES = [
   { name: 'The Old Basin', halls: [() => basin] },
-  { name: 'Moving Floors', halls: [movingFloors] },
-  { name: 'Lights Out', dark: true, halls: [hall(3, 0, 122, 1, null)] },
+  { name: 'Moving Floors', halls: [movingFloors, hall(2, 1, 160, 0.9, (h, r) => T.drift(h, r, { lanes: ['safe', 'normal'], far: 3.6, every: 1 }))] },
+  { name: 'Lights Out', dark: true, halls: [hall(3, 0, 138, 1, null), hall(3, 1, 160, 0.8, (h, r) => T.drift(h, r, { every: 2, far: 3 }))] },
   {
     name: 'Sinking Tiles',
     halls: [
-      hall(4, 0, 128, 0.8, (h, r) => T.sink(h, r, { rate: 0.45 })),
-      hall(4, 1, 140, 0.7, (h, r) => (T.sink(h, r, { lanes: ['normal', 'risky'], rate: 0.75 }), T.drift(h, r))),
+      hall(4, 0, 138, 0.8, (h, r) => T.sink(h, r, { rate: 0.45 })),
+      hall(4, 1, 148, 0.7, (h, r) => (T.sink(h, r, { lanes: ['normal', 'risky'], rate: 0.75 }), T.drift(h, r))),
+      hall(4, 2, 158, 0.6, (h, r) => (T.drift(h, r, { lanes: ['normal'], every: 2 }), T.sink(h, r, { lanes: ['safe', 'normal'], rate: 0.8 }))),
     ],
   },
   {
     name: 'The Current',
     halls: [
-      hall(5, 0, 134, 0.7, (h, r) => T.current(h, r, { bands: 4, speed: 1.2 })),
-      hall(5, 1, 146, 0.6, (h, r) => (T.current(h, r, { bands: 6, speed: 1.55, lanes: ['normal'] }), T.ride(h), T.sink(h, r, { lanes: ['safe'], rate: 0.5 }))),
+      hall(5, 0, 142, 0.7, (h, r) => T.current(h, r, { bands: 4, speed: 1 })),
+      hall(5, 1, 152, 0.6, (h, r) => (T.current(h, r, { bands: 6, speed: 1.55, lanes: ['normal'] }), T.ride(h), T.sink(h, r, { lanes: ['safe'], rate: 0.5 }))),
+      hall(5, 2, 162, 0.5, (h, r) => (T.current(h, r, { bands: 6, speed: 1.6, period: 9 }), T.drift(h, r))),
     ],
   },
   {
@@ -212,6 +215,8 @@ export function courseOf(stageId, hallIndex = 0, variant = 0, week = 0) {
     const stage = STAGES[stageId - 1]
     const c = stage.halls[hallIndex](variant)
     cache.set(key, { ...c, key, stage: stageId, index: hallIndex, of: stage.halls.length, name: stage.name, dark: c.dark ?? !!stage.dark, tone: TONES[stageId] })
+    const made = cache.get(key)
+    made.locks = lockPlaces(made, LOCKS)
   }
   return cache.get(key)
 }

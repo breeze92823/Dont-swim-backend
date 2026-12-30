@@ -59,14 +59,14 @@ export class Nav {
     return j * this.w + i
   }
   // The open cell nearest to a point.
-  near(x, z) {
+  near(x, z, most = 14) {
     const c = this.at(x, z)
     if (this.open[c]) return c
     const ci = c % this.w
     const cj = Math.floor(c / this.w)
     let best = -1
     let bestD = Infinity
-    for (let r = 1; r < 14; r++) {
+    for (let r = 1; r < most; r++) {
       for (let j = cj - r; j <= cj + r; j++) {
         if (j < 0 || j >= this.h) continue
         const edge = j === cj - r || j === cj + r

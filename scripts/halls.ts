@@ -14,6 +14,7 @@ for (const s of STAGES as any[]) for (let hall = 0; hall < s.halls.length; hall+
   for (const r of c.routes) {
     const solids: any = buildSolids(c, false);
     const dyn = new Dynamics(c, solids);
+    for (const w of dyn.wheels) dyn.unlock(w.k, w);
     const b: any = newBody(r.path[0][0], 0.7, -3, Math.PI);
     const input: any = newInput();
     const pilot = new Pilot(r.path);

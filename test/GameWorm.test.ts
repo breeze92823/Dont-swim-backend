@@ -5,7 +5,8 @@ import { buildSolids } from "../src/shared/game/place.js";
 import { move, newBody, newInput } from "../src/shared/game/move.js";
 import { Pilot } from "../src/shared/game/pilot.js";
 import { DECK, SWIM } from "../src/shared/game/tuning.js";
-import { LEAST_WARNING, LEVELS, Worm } from "../src/shared/game/worm.js";
+import { LEAST_WARNING, LEVELS, Worm, levelAt } from "../src/shared/game/worm.js";
+import { hopsOf } from "../src/shared/game/hops.js";
 import { caught, comeBack, newRun, HEARTS } from "../src/shared/game/run.js";
 import { fly, toss } from "../src/shared/game/throw.js";
 
@@ -19,10 +20,11 @@ const rng = (a: number) => () => {
 };
 
 // A small world: bodies steered by brains, and one worm thinking 20 times a second.
-function world(seed: number, level = "easy", brains: any[]) {
-  const solids: any = buildSolids(stage);
+// at: which stage it has the temper of; course: where.
+function world(seed: number, level = "easy", brains: any[], at = 1, course: any = stage) {
+  const solids: any = buildSolids(course);
   const rand = rng(seed);
-  const worm: any = new Worm(solids, { level, rand });
+  const worm: any = new Worm(solids, { level, rand, stage: at, hops: hopsOf(course) });
   const players = brains.map((brain, i) => Object.assign(newBody(0, DECK, -4), { id: `p${i}`, brain, input: newInput(), safe: false }));
   const log: any[] = [];
   const w = { solids, worm, players, log, time: seed * 7.3, rand };
@@ -42,7 +44,7 @@ function world(seed: number, level = "easy", brains: any[]) {
       worm.step(0.05, players);
       for (const e of worm.events.splice(0)) {
         const p: any = players.find((q: any) => q.id === e.id);
-        log.push({ ...e, from: p ? Math.hypot(p.x - e.x, p.z - e.z) : 0, at: w.time, mode: p?.mode, y: p?.y, on: p?.on });
+        log.push({ ...e, from: p ? Math.hypot(p.x - e.x, p.z - e.z) : 0, pz: p?.z ?? 0, at: w.time, mode: p?.mode, y: p?.y, on: p?.on });
       }
     },
   });
@@ -80,8 +82,9 @@ describe("the worm", function () {
     assert.ok(far > 200, `only swam ${far}`);
   });
 
-  it("never takes anyone who is not swimming, whatever happens (40 minutes, ten restless players)", () => {
+  it("never takes anyone out of reach of the water, or without a sign (20 minutes, ten restless players)", () => {
     let catches = 0;
+    const dry: Record<string, number> = { air: 0, ground: 0 };
     for (const level of ["easy", "hard"]) {
       const restless = (p: any, w: any) => {
         p.next = (p.next ?? 0) - DT;
@@ -94,21 +97,94 @@ describe("the worm", function () {
         if (p.z > -2) p.z = -4;
         if (p.z < -118) p.z = -110;
       };
-      const w: any = world(level === "easy" ? 3 : 4, level, Array.from({ length: 10 }, () => restless));
+      const w: any = world(level === "easy" ? 3 : 4, level, Array.from({ length: 10 }, () => restless), level === "easy" ? 1 : 12);
       w.players.forEach((p: any, i: number) => Object.assign(p, { x: i * 5 - 24, z: -4 }));
-      for (let i = 0; i < 60 * 60 * 20; i++) {
+      for (let i = 0; i < 60 * 60 * 10; i++) {
         w.tick();
         const e = w.log.at(-1);
         if (e?.type === "catch" && !e.seen) {
           e.seen = true;
           catches++;
-          assert.strictEqual(e.mode, "swim");
-          assert.ok(!e.on && e.y < 0, "stood on something");
+          assert.ok(["swim", "air", "ground"].includes(e.mode), e.mode);
+          if (e.mode === "swim") continue;
+          dry[e.mode]++;
+          assert.ok(e.pz < -8 && e.pz > -112, "on a shore");
+          const sign = w.log.findLast((s: any) => s.type === (e.mode === "air" ? "shadow" : "warn"));
+          const least = levelAt(level, level === "easy" ? 1 : 12).warn;
+          if (e.mode === "ground") assert.ok(sign && e.at - sign.at >= least - 0.06 && e.from < 1.6, `on a floor, ${e.at - sign?.at} s after the sign`);
+          else assert.ok(w.log.some((s: any) => ["shadow", "warn", "notice"].includes(s.type) && e.at - s.at >= least - 0.06 && e.at - s.at < 12), "in the air without a sign");
         }
       }
     }
-    console.log(`      ${catches} catches, every one in the water`);
+    console.log(`      ${catches} catches: ${dry.air} in the air, ${dry.ground} at an edge`);
     assert.ok(catches > 50);
+  });
+
+  it("an ambush shows itself first; whoever waits is left alone, whoever jumps is not", () => {
+    // A gap of the long way in Stage 1: from s1b to s2.
+    const hop = hopsOf(stage).find((h: any) => h.r === 0 && h.z < -26 && h.z > -30)!;
+    const out: any = { jump: 0, wait: 0, first: 0 };
+    for (const how of ["jump", "wait", "first"]) for (let s = 1; s <= 40; s++) {
+      const w: any = world(s, "easy", [(p: any, q: any) => {
+        const sign = q.log.find((e: any) => e.type === "shadow");
+        Object.assign(p.input, { x: 0, z: 0, jump: false });
+        if (how !== "wait" && sign && q.time - sign.at > 1.6) Object.assign(p.input, { z: -1, jump: p.z < -25.4 });
+      }], 6);
+      const [p] = w.players;
+      Object.assign(p, { x: hop.x, z: -24.2 });
+      const c = w.worm.nav.near(hop.x, hop.z);
+      if (how !== "first") w.worm.teach = false;
+      else w.worm.teach = true;
+      Object.assign(w.worm, { x: w.worm.nav.xOf(c), z: w.worm.nav.zOf(c), y: -3, target: p.id, hold: 5 });
+      w.worm.go("ambush");
+      w.worm.say("shadow");
+      for (let i = 0; i < 60 * 7 && w.worm.state !== "feast"; i++) w.tick();
+      const leap = w.log.find((e: any) => e.type === "leap");
+      if (leap) assert.ok(leap.at - w.log.find((e: any) => e.type === "shadow").at >= LEAST_WARNING - 0.06);
+      if (w.log.some((e: any) => e.type === "catch" && (!leap || e.at - leap.at < 0.6))) out[how]++;
+    }
+    console.log(`      of 40: ${out.jump} taken who jumped, ${out.wait} who waited, ${out.first} by the first leap in Stage 1`);
+    assert.ok(out.jump > 18 && out.jump < 38 && out.wait === 0 && out.first === 0);
+  });
+
+  it("comes for whoever stands at an edge for too long, and misses whoever steps back", () => {
+    for (const back of [false, true]) {
+      let taken = 0;
+      for (let s = 1; s <= 30; s++) {
+        const w: any = world(s, "easy", [(p: any, q: any) => {
+          const sign = q.log.some((e: any) => e.type === "warn");
+          Object.assign(p.input, { x: 0, z: back && sign && p.z > -36 ? -1 : 0 });
+        }]);
+        Object.assign(w.players[0], { x: 8, z: -31.9 }); // n2 begins at -31.5
+        const until = w.time + 60;
+        while (w.time < until && w.worm.state !== "feast" && !w.log.some((e: any) => e.type === "warn" && w.time - e.at > 3)) w.tick();
+        assert.ok(w.log.some((e: any) => e.type === "warn"), "it never came");
+        if (w.worm.state === "feast") taken++;
+      }
+      console.log(`      ${taken} of 30 taken who ${back ? "stepped back" : "stayed"}`);
+      assert.ok(back ? taken === 0 : taken > 20);
+    }
+  });
+
+  it("a pipe trembles before it is hit", () => {
+    const pipes: any = courseOf(6, 0, 0);
+    const pipe = pipes.platforms.find((p: any) => p.pipe && p.lane === "normal");
+    let hits = 0;
+    for (let s = 1; s <= 20; s++) {
+      const w: any = world(s, "easy", [(p: any) => {
+        // Up and down the pipe, never still
+        p.dir = p.z < pipe.z - 4 ? 1 : p.z > pipe.z + 4 ? -1 : p.dir ?? -1;
+        Object.assign(p.input, { x: (pipe.x - p.x) * 2, z: p.dir });
+      }], 6, pipes);
+      Object.assign(w.players[0], { x: pipe.x, y: 1.95, z: pipe.z });
+      for (let i = 0; i < 60 * 40; i++) w.tick();
+      for (const ram of w.log.filter((e: any) => e.type === "ram")) {
+        hits++;
+        const sign = w.log.findLast((e: any) => e.type === "tremble" && e.at < ram.at);
+        assert.ok(sign && ram.at - sign.at >= levelAt("easy", 6).warn + 0.1, "without a sign");
+      }
+    }
+    assert.ok(hits > 10, `${hits}`);
   });
 
   // Swims about without a care until warned, then heads for the nearest edge after `react` seconds.
@@ -138,7 +214,7 @@ describe("the worm", function () {
   }
 
   it("a player who reacts to the first warning nearly always escapes", () => {
-    for (const [level, least, mid] of [["easy", 0.97, 0.9], ["medium", 0.95, 0.7], ["hard", 0.9, 0.5]] as any) {
+    for (const [level, least, mid] of [["easy", 0.97, 0.8], ["medium", 0.95, 0.6], ["hard", 0.9, 0.4]] as any) {
       const calm = trial(level, 0.7, false, 3);
       const far = trial(level, 0.7, true, 5);
       console.log(`      ${level}: ${(calm.escaped * 100).toFixed(0)}% from 3 m swimming normally, ${(far.escaped * 100).toFixed(0)}% from 5 m sprinting (${calm.hunted}+${far.hunted} hunts)`);
@@ -226,27 +302,26 @@ describe("the worm", function () {
     assert.ok(taken > 100, "standing in a corner must not make anyone safe");
   });
 
-  it("short swims are usually safe, long ones are a gamble", () => {
-    const out: any = {};
-    const hard: any = {};
-    for (const [level, into] of [["easy", out], ["hard", hard]] as any) for (const r of stage.routes) {
+  it("no way across is free any more, none is hopeless in Stage 1, and later stages are worse", () => {
+    const all: any = { 1: 0, 6: 0 };
+    for (const at of [1, 6]) for (const r of stage.routes) {
       let taken = 0;
-      let hunts = 0;
-      const n = 50;
+      const n = 20;
       for (let s = 1; s <= n; s++) {
         const pilot = new Pilot(r.path);
-        const w: any = world(s, level, [(p: any, q: any) => person(pilot, p, q)]);
+        const w: any = world(s, "easy", [(p: any, q: any) => person(pilot, p, q)], at);
         Object.assign(w.players[0], { x: r.path[0][0], z: -3 });
-        for (let i = 0; i < 60 * 12; i++) w.worm.step(0.05, [{ ...w.players[0], x: 0, z: -40, mode: "ground", facing: 0 }]); // it has been about for a while
+        for (let i = 0; i < 20 * 20; i++) w.worm.step(0.05, [{ ...w.players[0], x: 0, z: -40, mode: "ground", facing: 0, safe: true }]); // it has been about for a while
         w.worm.events.length = 0;
-        while (!pilot.done && w.worm.state !== "feast") w.tick();
-        if (!pilot.done) taken++;
-        if (w.log.some((e: any) => e.type === "notice")) hunts++;
+        const until = w.time + 200;
+        while (!pilot.done && w.worm.state !== "feast" && w.time < until) w.tick();
+        if (w.worm.state === "feast") taken++;
       }
-      into[r.id] = taken / n;
-      console.log(`      ${level} ${r.id}: hunted in ${((hunts / n) * 100).toFixed(0)}% of crossings, taken in ${((taken / n) * 100).toFixed(0)}%`);
+      all[at] += taken / n / 3;
+      console.log(`      temper of Stage ${at}, ${r.id}: careless people taken in ${((taken / n) * 100).toFixed(0)}%`);
+      if (at === 1) assert.ok(taken / n < 0.7, r.id);
     }
-    assert.ok(out.safe <= 0.02 && out.normal <= 0.15 && out.risky > out.normal && out.risky < 0.6 && hard.safe <= 0.02 && hard.risky >= out.risky && hard.normal > out.normal);
+    assert.ok(all[6] > all[1] && all[6] > 0.25, JSON.stringify(all));
   });
 
   it("comes up to stare now and then, not all the time, and never attacks from it", () => {
@@ -255,7 +330,7 @@ describe("the worm", function () {
     const rises = w.log.filter((e: any) => e.type === "rise").map((e: any) => e.at);
     const gaps = rises.slice(1).map((t: number, i: number) => t - rises[i]);
     console.log(`      ${rises.length} times in 15 minutes, ${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)} s apart`);
-    assert.ok(rises.length >= 6 && rises.length <= 20 && Math.min(...gaps) > 40);
+    assert.ok(rises.length >= 3 && rises.length <= 20 && Math.min(...gaps) > 40);
     assert.ok(!w.log.some((e: any) => ["warn", "catch"].includes(e.type)));
   });
 

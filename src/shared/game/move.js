@@ -130,9 +130,9 @@ function walking(b, input, solids, dt, carryX, carryZ) {
   const grounded = b.mode === 'ground'
   const len = Math.hypot(input.x, input.z)
   const k = len > 1 ? 1 / len : 1
-  b.sprinting = input.sprint && len > 0.1
+  b.sprinting = false // only swimmers can sprint
   // Live events may make everybody faster or floatier, never slower: every way has to stay possible.
-  const speed = (b.sprinting ? MOVE.sprint : MOVE.run) * Math.max(1, b.knobs?.moveSpeed ?? 1)
+  const speed = MOVE.run * Math.max(1, b.knobs?.moveSpeed ?? 1)
   const hop = MOVE.jump * Math.max(1, b.knobs?.jumpPower ?? 1)
   steer(b, input.x * k * speed, input.z * k * speed, (b.dazed ? 0.12 : 1) * (!grounded ? (len > 0.05 ? MOVE.airAccel : MOVE.airAccel * 0.25) : len > 0.05 ? MOVE.accel : MOVE.decel) * dt)
 
@@ -168,9 +168,9 @@ function walking(b, input, solids, dt, carryX, carryZ) {
   if (solids.resolve(b, BODY.radius, BODY.height, MOVE.step)) {
     slide(b, solids, wantX, wantZ, dt)
     const now = Math.hypot(b.vx, b.vz)
-    if (now > MOVE.sprint * 1.3) {
-      b.vx *= (MOVE.sprint * 1.3) / now
-      b.vz *= (MOVE.sprint * 1.3) / now
+    if (now > MOVE.most * 1.3) {
+      b.vx *= (MOVE.most * 1.3) / now
+      b.vz *= (MOVE.most * 1.3) / now
     }
   }
 

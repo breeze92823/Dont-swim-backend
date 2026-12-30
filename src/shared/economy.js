@@ -153,18 +153,18 @@ export const DOOR_PAY = {
 // Coins a minute an average player should earn: `start` in Stage 1, `growth` more every stage.
 export const INCOME = { start: 20, growth: 1.15 }
 export const STAGE_PAY = {
-  minutes: 1.15, // of income for each hall of a stage that is cleared
+  minutes: 3, // of income for each hall of a stage that is cleared
   coin: 0.02, // the same, for every floating Coin on the brave ways across
-  star: 1.2, // times that, once, for every new way across
-  feat: 0.8, // and for every other new star (no catches, fast, in the dark)
+  star: 0.6, // times that, once, for every new way across
+  feat: 0.4, // and for every other new star (no catches, fast, in the dark)
   risky: 1.35, // the risky and hidden routes pay more every time
   streak: 0.05, // more for every stage cleared in a row without losing all hearts...
   streakMost: 0.5, // ...up to this
 }
-// Coins that open the door from this stage to the next. Part payments are kept. Tuned with
-// scripts/pace.mjs: an average player should need 18 to 24 hours for the campaign, mostly by doing
-// new things (ways across, stars), not by repeating one.
-export const GATES = { 4: 400, 5: 700, 6: 1150, 7: 1750, 8: 2550, 9: 3600, 10: 4950, 11: 6400, 12: 7900, 13: 9800, 14: 12100, 15: 14900, 16: 18350, 17: 22300, 18: 27150, 19: 32900 }
+// Coins that open the door from this stage to the next. Part payments are kept. Only three in the
+// whole campaign, each about what one walk through the stage pays: what takes time is the worm and
+// the wheels (scripts/pace.mjs), never saving up.
+export const GATES = { 10: 500, 14: 1200, 18: 2000 }
 
 // Bought at the keeper's counter or the wall shop. use: 'stack' is counted, 'own' is kept for ever.
 export const GEAR = {

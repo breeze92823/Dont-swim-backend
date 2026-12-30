@@ -12,6 +12,8 @@ export const ROUTES = ['safe', 'normal', 'risky', 'hidden']
 export const FEATS = ['clean', 'swift', 'dark']
 export const STARS = [...ROUTES, ...FEATS]
 export const PAR_SPEED = 2.45 // m of hall a second, from the first shore to the exit
+// s for the fast star: the way itself, and a while for every lock.
+export const parOf = (course) => course.hall.length / PAR_SPEED + (course.locks?.slots.length ?? 0) * 18
 export const starsOf = (stage) => STARS.filter((s) => s !== 'hidden' || stage >= 5)
 const MAX = 1e9
 const int = (v, max = MAX) => (Number.isFinite(v) ? Math.min(max, Math.max(0, Math.floor(v))) : 0)
@@ -42,10 +44,12 @@ export function sanitizeGame(raw) {
     const r = Array.isArray(raw.stars?.[s]) ? STARS.filter((x) => raw.stars[s].includes(x)) : []
     if (r.length) g.stars[s] = r
     if (int(raw.best?.[s])) g.best[s] = int(raw.best[s])
-    if (int(raw.gates?.[s])) g.gates[s] = int(raw.gates[s], GATES[s] ?? 0)
+    if (GATES[s] && int(raw.gates?.[s])) g.gates[s] = int(raw.gates[s], GATES[s])
   }
   for (const id in UPGRADES) if (int(raw.up?.[id])) g.up[id] = int(raw.up[id], UPGRADE_LEVELS)
   for (const id in GEAR) if (int(raw.gear?.[id])) g.gear[id] = int(raw.gear[id], GEAR[id].most ?? 1)
+  // A gate that costs nothing any more opens for whoever stood before it.
+  while (g.highest < LAST_STAGE && g.cleared >= g.highest && !gateLeft(g, g.highest)) g.highest++
   g.double = int(raw.double, 24 * 3600)
   g.chests = [...new Set(Array.isArray(raw.chests) ? raw.chests : [])].filter((s) => Number.isInteger(s) && s > 0 && s <= LAST_STAGE)
   g.endless = { week: int(raw.endless?.week), best: int(raw.endless?.best, 9999), ever: int(raw.endless?.ever, 9999) }

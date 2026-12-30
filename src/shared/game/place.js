@@ -66,13 +66,15 @@ export function buildSolids(course, room = true) {
   s.box(0, -H.length / 2, H.half * 2, H.length, H.height, H.height + 1)
   wallWithHole(s, 0.5, H, 0, T.half, T.height)
   wallWithHole(s, -H.length - 0.5, H, H.exit.x, H.exit.half, H.exit.height)
+  // The bars across the way out, there until every lock is open (dynamics.js)
+  s.byId.bars = s.box(H.exit.x, -H.length - 0.35, H.exit.half * 2, 0.3, DECK, H.exit.height, { noCamera: true, off: !course.locks })
   // The first metres of the next tunnel
   s.box(H.exit.x, -H.length - 13, H.exit.half * 2 + 1, 26, low, DECK)
   for (const k of [-1, 1]) s.box(H.exit.x + k * (H.exit.half + 0.5), -H.length - 13, 1, 26, DECK, H.exit.height)
 
   for (const p of course.platforms) {
     const top = p.y ?? DECK
-    s.byId[p.id] = s.box(p.x, p.z, p.w, p.d, p.move || p.thin ? top - (p.thick ?? 1.1) : low, top, { ledge: !p.high, move: p.move ?? null, sinks: !!p.sink, vent: p.vent ?? null, noCamera: true })
+    s.byId[p.id] = s.box(p.x, p.z, p.w, p.d, p.move || p.thin ? top - (p.thick ?? 1.1) : low, top, { ledge: !p.high, move: p.move ?? null, sinks: !!p.sink, vent: p.vent ?? null, pipe: !!p.pipe, noCamera: true })
   }
   for (const c of course.columns) {
     if (c.square) s.box(c.x, c.z, c.square, c.square, low, H.height)

@@ -12,6 +12,7 @@ const stage: any = courseOf(1);
 
 function play(route: any, start = 0) {
   const solids: any = buildSolids(stage);
+  solids.byId.bars.off = true; // the wheels are another test's business
   const b: any = newBody(route.path[0][0], DECK, -3, Math.PI);
   const input: any = newInput();
   const pilot = new Pilot(route.path);
@@ -51,6 +52,7 @@ describe("game movement", () => {
     let falls = 0;
     for (const r of stage.routes) for (let n = 0; n < 70; n++) {
       const solids: any = buildSolids(stage);
+      solids.byId.bars.off = true;
       const b: any = newBody(r.path[0][0] + (rand() - 0.5) * 4, DECK, -3, Math.PI);
       const input: any = newInput();
       const pilot = new Pilot(r.path);
@@ -130,6 +132,17 @@ describe("game movement", () => {
     assert.ok(travelled > 10);
   });
 
+  it("has one speed on land: Shift changes nothing there, and still helps in the water", () => {
+    const far = (sprint: boolean, wet: boolean) => {
+      const solids: any = buildSolids(stage);
+      const b: any = wet ? Object.assign(newBody(-10, SWIM.floatY, -28), { mode: "swim" }) : newBody(-20, DECK, -4.5);
+      for (let i = 1; i <= 120; i++) move(b, { ...newInput(), x: 1, sprint }, solids, i * DT, DT);
+      return b.x;
+    };
+    assert.strictEqual(far(true, false), far(false, false));
+    assert.ok(far(true, true) > far(false, true) + 0.8);
+  });
+
   it("jumps as far at 30 frames a second as at 144", () => {
     const leap = (dt: number) => {
       const solids: any = buildSolids(stage);
@@ -144,7 +157,7 @@ describe("game movement", () => {
     };
     const [slow, fast] = [leap(1 / 30), leap(1 / 144)];
     assert.ok(Math.abs(slow - fast) < 0.35, `${slow} vs ${fast}`);
-    assert.ok(fast > 5 && fast < 7, `sprint jump ${fast}`);
+    assert.ok(fast > 3.8 && fast < 4.6, `jump ${fast}`);
   });
 
   it("remembers a jump pressed just too early or just too late", () => {

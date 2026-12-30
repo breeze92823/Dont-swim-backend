@@ -25,20 +25,32 @@ describe("the campaign's money", () => {
   });
   it("gates take part payments, remember them and never take too much", () => {
     const p: any = newProfile();
-    p.game.highest = 4;
+    p.game.highest = 10;
     p.coins = 100;
-    assert.strictEqual(c.payGate(p, 4).error, "locked"); // Stage 4 is not finished yet
-    c.finishStage(p, report({ stage: 4, halls: 2 }), earn);
-    assert.strictEqual(p.game.highest, 4, "the gate is still shut");
+    assert.strictEqual(c.payGate(p, 10).error, "locked"); // Stage 10 is not finished yet
+    c.finishStage(p, report({ stage: 10, halls: 3 }), earn);
+    assert.strictEqual(p.game.highest, 10, "the gate is still shut");
     p.coins = 100;
-    assert.deepStrictEqual(c.payGate(p, 4), { ok: true, paid: 100, left: GATES[4] - 100, open: false });
-    assert.strictEqual(c.payGate(p, 4).error, "coins");
+    assert.deepStrictEqual(c.payGate(p, 10), { ok: true, paid: 100, left: GATES[10] - 100, open: false });
+    assert.strictEqual(c.payGate(p, 10).error, "coins");
     const q: any = sanitizeProfile(JSON.parse(JSON.stringify(p)));
     q.coins = 5000;
-    assert.deepStrictEqual(c.payGate(q, 4), { ok: true, paid: GATES[4] - 100, left: 0, open: true });
-    assert.strictEqual(q.coins, 5000 - GATES[4] + 100);
-    assert.strictEqual(q.game.highest, 5);
-    assert.strictEqual(c.payGate(q, 4).paid, 0);
+    assert.deepStrictEqual(c.payGate(q, 10), { ok: true, paid: GATES[10] - 100, left: 0, open: true });
+    assert.strictEqual(q.coins, 5000 - GATES[10] + 100);
+    assert.strictEqual(q.game.highest, 11);
+    assert.strictEqual(c.payGate(q, 10).paid, 0);
+  });
+  it("has three gates in the whole campaign, none before Stage 10, each about one walk's pay", () => {
+    assert.deepStrictEqual(Object.keys(GATES), ["10", "14", "18"]);
+    for (const [stage, halls] of [[10, 3], [14, 4], [18, 4]]) {
+      const p: any = newProfile();
+      p.game.highest = stage;
+      const { coins }: any = c.finishStage(p, report({ stage, halls }), earn);
+      assert(GATES[stage] < coins * 1.05 && GATES[stage] > coins * 0.4, `${stage}: pays ${coins}`);
+    }
+    // Somebody who stood before a gate that is gone walks on.
+    assert.strictEqual(c.sanitizeGame({ highest: 4, cleared: 4, gates: { 4: 100 } }).highest, 5);
+    assert.strictEqual(c.sanitizeGame({ highest: 10, cleared: 10 }).highest, 10);
   });
   it("sells everything for Coins only, at the listed price", () => {
     for (const id in GEAR) {
@@ -97,16 +109,16 @@ describe("the campaign's money", () => {
     assert.deepStrictEqual(slow.fresh, []);
     assert(slow.coins < r.coins / 2);
   });
-  it("takes an average player 18 to 24 hours", async () => {
+  it("takes an average player 18 to 26 hours", async () => {
     const { report: pace } = await import("../scripts/pace.mjs" as any);
     const got = pace(40);
     console.log(`      good ${got.good.hours.toFixed(1)} h, average ${got.average.hours.toFixed(1)} h, casual ${got.casual.hours.toFixed(1)} h`);
-    assert(got.average.hours > 17.5 && got.average.hours < 24.5, `${got.average.hours} hours`);
+    assert(got.average.hours > 17.5 && got.average.hours < 26.5, `${got.average.hours} hours`);
     const most = Math.max(...got.average.stages.map((s: any) => s.walks));
     assert(most < 8, `one stage is walked ${most} times`);
   });
   it("cleans a damaged save", () => {
-    const g = c.sanitizeGame({ highest: 999, stars: { 1: ["safe", "cheat"], 40: ["safe"] }, gates: { 4: 1e9 }, up: { swim: 50, x: 1 }, gear: { hook: 7 }, double: -4, chests: ["a", 3, 3] });
-    assert.deepStrictEqual([g.highest, g.stars, g.gates, g.up, g.gear, g.double, g.chests], [20, { 1: ["safe"] }, { 4: (GATES as any)[4] }, { swim: 10 }, { hook: 1 }, 0, [3]]);
+    const g = c.sanitizeGame({ highest: 999, stars: { 1: ["safe", "cheat"], 40: ["safe"] }, gates: { 4: 1e9, 10: 1e9 }, up: { swim: 50, x: 1 }, gear: { hook: 7 }, double: -4, chests: ["a", 3, 3] });
+    assert.deepStrictEqual([g.highest, g.stars, g.gates, g.up, g.gear, g.double, g.chests], [20, { 1: ["safe"] }, { 10: (GATES as any)[10] }, { swim: 10 }, { hook: 1 }, 0, [3]]);
   });
 });

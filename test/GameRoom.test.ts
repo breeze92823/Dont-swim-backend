@@ -118,7 +118,18 @@ describe("a game", function () {
     const [g] = await play([a]);
     const p = inCore(g);
     const L = 122;
+    const opened = () => {
+      const { dyn } = roomOf(g).core.hallOf(p);
+      for (const w of dyn.wheels) dyn.unlock(w.k, w);
+    };
+    // Barred until every wheel has been turned: nobody gets out, or paid.
+    const end = -roomOf(g).core.hallOf(p).course.hall.length;
+    put(g, { x: 18, y: 0.7, z: end + 1.5, started: true, heardAt: 0 });
+    g.send("move", [18, 0.7, end - 2, 0, -5, 0, 0]);
+    await until(() => g.last("fix"));
+    assert(p.z > end && !g.last("cleared"));
     const through = async () => {
+      opened();
       put(g, { x: 0, y: 0.7, z: -30, started: true });
       await sleep(80);
       put(g, { z: -300 + (300 - roomOf(g).core.hallOf(p).course.hall.length) - 2 });
@@ -132,13 +143,13 @@ describe("a game", function () {
     await sleep(80);
     put(g, { x: 0, z: -30, started: true });
     await sleep(80);
-    p.clock = 60;
+    p.clock = 150; // too slow for the fast star
     for (const f of roomOf(g).core.hallOf(p).course.platforms) if (f.lane === "safe") p.touched.add(f.id);
     await through();
     await until(() => g.got("cleared").length > 1);
     const won = g.last("cleared");
     assert.deepStrictEqual(won.fresh, ["safe", "clean"]);
-    assert(won.coins > 20 && won.coins < 120, `${won.coins} Coins`);
+    assert(won.coins > 60 && won.coins < 180, `${won.coins} Coins`);
     const saved = a.last("profile");
     assert.strictEqual(saved.coins, 5 + won.coins);
     assert.strictEqual(saved.wins, 1);
@@ -154,6 +165,37 @@ describe("a game", function () {
     assert.deepStrictEqual([g.last("moved").stage, g.last("moved").hall], [2, 0]);
     assert(p.z > 20 && p.z < 24, `in the next tunnel, z ${p.z}`);
     void L;
+  });
+
+  it("a wheel takes three seconds on the spot, and all hearts gone means the whole stage again", async () => {
+    const [g] = await play([await join("A")]);
+    const { core } = roomOf(g);
+    core.withWorm = false;
+    const p = inCore(g);
+    p.progress.highest = 5;
+    core.enter(p, 5, 1);
+    const { dyn } = core.hallOf(p);
+    const [w] = dyn.wheels;
+    put(g, { x: w.x, y: w.y, z: w.z, mode: "ground" });
+    g.send("turn", { w: 0 });
+    await sleep(700);
+    assert(p.work, "at it");
+    put(g, { x: w.x + 2 });
+    await until(() => g.last("wheel"));
+    assert.deepStrictEqual([g.last("wheel").ok, dyn.left], [false, 3], "let go of");
+    put(g, { x: w.x });
+    g.send("turn", { w: 0 });
+    await sleep(3300);
+    assert.strictEqual(dyn.left, 2);
+    // Caught: the same hall again, its wheels shut. The third time: the first hall.
+    for (const [hearts, hall] of [[2, 1], [1, 1], [3, 0]]) {
+      put(g, { z: -40, held: 0 });
+      core.grab(core.hallOf(p), p.id);
+      Object.assign(p, { held: 0, dead: true });
+      g.send("back", {});
+      await until(() => !p.dead);
+      assert.deepStrictEqual([p.stage, p.hall, p.run.hearts, core.hallOf(p).dyn.left], [5, hall, hearts, 3]);
+    }
   });
 
   it("puts back whoever moves faster than possible", async () => {
